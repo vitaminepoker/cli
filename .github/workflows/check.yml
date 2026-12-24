@@ -1,0 +1,40 @@
+name: Check
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Use Node 24
+        run: |
+          folder=$(ls -d "$RUNNER_TOOL_CACHE"/node/24.*/x64/bin | sort -V | tail -n 1)
+          test -x "$folder/node"
+          echo "$folder" >> "$GITHUB_PATH"
+      - name: Install the tools
+        run: npm ci --ignore-scripts
+      - name: Check the types
+        run: npm run check-types
+      - name: Test
+        run: npm test
+      - name: Build twice and compare the bytes
+        run: |
+          npm run build
+          mv dist first-build
+          npm run build
+          diff -r first-build dist
+      - name: Show the SHA-256 of each built file
+        run: sha256sum dist/*
+      - name: Show the content of the package
+        run: npm pack --dry-run

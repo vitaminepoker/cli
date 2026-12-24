@@ -1,0 +1,37 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ESNext"],
+    "types": ["node"],
+    "paths": {
+      "@repo/api-contract/client": ["./packages/api-contract/src/client.ts"],
+      "@repo/api-contract/testing": [
+        "./packages/api-contract/src/testing/fixture-contract.ts"
+      ],
+      "@repo/classification/dimensions": [
+        "./packages/classification/src/dimensions.ts"
+      ],
+      "@repo/hand-history/detect": ["./packages/hand-history/src/detect.ts"],
+      "@repo/hand-history/pack-zip": [
+        "./packages/hand-history/src/pack-zip.ts"
+      ],
+      "@repo/hand-history/zip": ["./packages/hand-history/src/zip.ts"],
+      "@repo/poker-core/combos": ["./packages/poker-core/src/combos.ts"],
+      "@repo/poker-core/street": ["./packages/poker-core/src/street.ts"]
+    },
+    "allowJs": true,
+    "checkJs": true,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "noUncheckedIndexedAccess": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "strict": true,
+    "verbatimModuleSyntax": true
+  },
+  "include": ["bin", "packages", "scripts", "src", "*.ts"]
+}

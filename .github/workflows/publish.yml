@@ -1,0 +1,93 @@
+name: Publish
+
+on:
+  push:
+    tags: ['v*']
+
+permissions: {}
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      artifact: ${{ steps.package.outputs.artifact }}
+      file: ${{ steps.package.outputs.file }}
+      sha256: ${{ steps.package.outputs.sha256 }}
+    steps:
+      - name: Check out the tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check that the tag is on main
+        run: git merge-base --is-ancestor HEAD refs/remotes/origin/main
+      - name: Use Node 24
+        run: |
+          folder=$(ls -d "$RUNNER_TOOL_CACHE"/node/24.*/x64/bin | sort -V | tail -n 1)
+          test -x "$folder/node"
+          echo "$folder" >> "$GITHUB_PATH"
+      - name: Check that the tag, the version, the changelog and the repository address agree
+        run: node scripts/check-version.mjs
+      - name: Install the tools
+        run: npm ci --ignore-scripts
+      - name: Check the types
+        run: npm run check-types
+      - name: Test
+        run: npm test
+      - name: Build twice and compare the bytes
+        run: |
+          npm run build
+          mv dist first-build
+          npm run build
+          diff -r first-build dist
+          rm -r first-build
+      - name: Make the package
+        id: package
+        run: |
+          mkdir package
+          npm pack --ignore-scripts --pack-destination package
+          cd package
+          file=$(ls *.tgz)
+          echo "artifact=package-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(sha256sum "$file" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - name: Keep the package for the publish job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.package.outputs.artifact }}
+          path: package/*.tgz
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: npm
+    permissions:
+      actions: read
+      id-token: write
+    env:
+      ARTIFACT: ${{ needs.build.outputs.artifact }}
+      FILE: ${{ needs.build.outputs.file }}
+      SHA256: ${{ needs.build.outputs.sha256 }}
+    steps:
+      - name: Get the package of the build job
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$ARTIFACT"
+          echo "$SHA256  $FILE" | sha256sum --check --strict
+      - name: Use Node 24
+        run: |
+          folder=$(ls -d "$RUNNER_TOOL_CACHE"/node/24.*/x64/bin | sort -V | tail -n 1)
+          test -x "$folder/node"
+          echo "$folder" >> "$GITHUB_PATH"
+      - name: Publish with provenance
+        run: npm publish --ignore-scripts "./$FILE"

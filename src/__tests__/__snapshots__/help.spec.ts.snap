@@ -1,0 +1,202 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`the help text > of ["--help"] 1`] = `
+"Usage: vitamine [options] [command]
+
+vitamine: the poker study API on the command line. At a terminal it prints a
+table when the answer fits one, and JSON otherwise. In a pipe it prints JSON.
+
+Options:
+  -V, --version            Print the version of vitamine.
+  -h, --help               Show this help.
+
+Commands:
+  account                  Get account.
+  import [options] [path]  Import a hand-history file, a zip file or a folder.
+  catalog                  Get catalog.
+  decisions                Analyze decisions. List decisions.
+  equity                   Get equity.
+  icm                      Get ICM.
+  hand                     Get hand. Analyze hand.
+  ranges                   Analyze ranges.
+  strategy                 Get strategy. Analyze strategy.
+  feedback                 Create feedback.
+  whoami [options]         Get account.
+  login [options]          Store an API key.
+  logout [options]         Delete the stored API key.
+  commands [options]       Describe every command of vitamine as JSON.
+  help [words...]          Show the help of vitamine, of a command, or of a
+                           topic.
+
+Topics (vitamine help <topic>): exit-codes, environment, records.
+For agents: vitamine commands --json describes every command.
+"
+`;
+
+exports[`the help text > of ["account","get","--help"] 1`] = `
+"Usage: vitamine account get [options]
+
+Returns the account that makes this call: the account id, the e-mail, the name,
+the prefix of the API key when the call uses one, the number of tool calls so
+far (today, this month and in total; days and months in UTC), the hands played
+and watched, the dates of the first and the last hand, the imports, the work on
+its hands that has not ended, and the data version. Call it to check that a key
+or a chat-app connection works, or to see the usage. The call counts do not
+include this call.
+
+Options:
+  --json             Print the result as JSON. Default when the output is piped.
+  --format <format>  Print as a table or as JSON. (choices: "json", "table")
+  -h, --help         Show this help.
+
+Alias: vitamine whoami
+
+Examples:
+  vitamine whoami
+  vitamine account get --json
+
+Exit codes: 0 done, 1 failure, 2 invalid input, 3 no valid API key, 4 limit
+  reached, 5 not found, 6 request too large, 7 format not supported, 8 conflict.
+Same tool elsewhere: MCP get_account, HTTP GET /v1/account.
+"
+`;
+
+exports[`the help text > of ["help","environment"] 1`] = `
+"Environment variables of vitamine:
+
+  VITAMINE_API_KEY     Your API key. It wins over a key stored by vitamine login. vitamine sends it only as "Authorization: Bearer <key>" to VITAMINE_API_URL.
+  VITAMINE_API_URL     The address of the Vitamine API. Default: https://vitaminepoker.com. It must use https, or http to 127.0.0.1, localhost or [::1]. A key stored by vitamine login goes only to the address it was stored for.
+  VITAMINE_CONFIG_DIR  The folder of the key stored by vitamine login (credentials.json). Default: $XDG_CONFIG_HOME/vitamine, else ~/.config/vitamine.
+  NO_COLOR             Any value other than an empty one turns colour off.
+"
+`;
+
+exports[`the help text > of ["help","exit-codes"] 1`] = `
+"Exit codes of vitamine:
+
+  0  Done.
+  1  Failure: the server failed, could not be reached, or gave no answer
+     in time. The "retryable" field of the error says whether to try again.
+     Also: vitamine could not store or delete its key file, a file changed while
+     vitamine read it, or a login was cancelled (the code "cancelled").
+  2  Invalid input: a wrong command, flag, flag value or address, or a key
+     of the wrong shape given to vitamine login.
+     vitamine sent no request, unless the server answered invalid_input.
+  3  No valid API key: none was set or stored, the stored key file was refused,
+     the stored key belongs to another address, or the server refused the key.
+  4  Limit reached: a limit of the key, the account or the address is
+     reached, or the call cannot be answered now. Wait the seconds in the
+     "retryAfterSeconds" field of the error when it is given; otherwise call
+     again later.
+  5  Not found: the server has no such endpoint, or nothing with this id in
+     the account.
+  6  Request too large: the input is larger than the server accepts.
+  7  Format not supported: Vitamine does not read this file format.
+  8  Conflict: the call does not fit the current state of the object. The
+     "hint" field of the error says what to do next.
+
+An error code that vitamine does not know gives exit code 1.
+"
+`;
+
+exports[`the help text > of ["help","records"] 1`] = `
+"What the service records:
+
+Where a description says that the question is recorded, the service keeps it
+until the account is deleted: the input as sent, with our API keys, signed JWT
+access tokens and some refused data replaced, when the input holds at most 16
+kB; the time, the way in and the key or app; facts of the call (the calling
+program, sizes, fingerprints, the data version) and for some tools the kind of
+spot asked. It keeps no answer, except the parts a description names and, for
+a refused input, the failed fields and their messages. The record helps with a
+problem the player reports, and serves to improve and extend the service.
+Apart from that record and the records of use, only create_import and
+create_feedback change anything in the account.
+"
+`;
+
+exports[`the help text > of ["import","--help"] 1`] = `
+"Usage: vitamine import [options] [command] [path]
+
+Import a hand-history file, a zip file or a folder, or call one of the import
+tools below.
+
+Arguments:
+  path               A hand-history file, a zip file or a folder.
+
+Options:
+  --json             Print the result as JSON. Default when the output is piped.
+  --format <format>  Print as a table or as JSON. (choices: "json", "table")
+  -h, --help         Show this help.
+
+Commands:
+  create [options]   Create import.
+  get [options]      Get import.
+  list [options]     List imports.
+
+vitamine import <path> imports a hand-history file of PokerStars or GGPoker,
+a zip file of them, all of one site, or a folder of them (its hand-history
+files of one site are packed into one zip file first; every other file is
+left out).
+It reads the first lines on this computer to find the site. When it
+recognises no hand history, it stops there and sends nothing. Otherwise it
+sends the name, the size, the SHA-256 and the site with create_import. Then
+it uploads the file itself, when the site is PokerStars or GGPoker; a file of
+another site is not uploaded.
+The same file again answers the same import and uploads nothing.
+For a file or a folder named get, list or create, write ./list.
+Files larger than 95 MiB are refused.
+Examples:
+  vitamine import ~/Downloads/HH20260101.txt
+  vitamine import hands.zip --json
+"
+`;
+
+exports[`the help text > of ["login","--help"] 1`] = `
+"Usage: vitamine login [options]
+
+Store an API key.
+
+Options:
+  --with-key         Read the key from standard input (a pipe), for scripts.
+  --json             Print the result as JSON. Default when the output is piped.
+  --format <format>  Print as a table or as JSON. (choices: "json", "table")
+  -h, --help         Show this help.
+
+At a terminal, vitamine login asks for the key at a hidden prompt.
+Wait for the prompt before you paste the key: the terminal shows what you type before it.
+In a script, pipe the key in: vitamine login --with-key < key-file
+vitamine checks the key with the API, then stores it with the API address in
+credentials.json (mode 600) in the config folder (vitamine help environment).
+The stored key is sent only to that address. VITAMINE_API_KEY wins over it.
+On Windows, it stores a key only inside WSL.
+"
+`;
+
+exports[`the help text > of ["whoami","--help"] 1`] = `
+"Usage: vitamine whoami [options]
+
+Returns the account that makes this call: the account id, the e-mail, the name,
+the prefix of the API key when the call uses one, the number of tool calls so
+far (today, this month and in total; days and months in UTC), the hands played
+and watched, the dates of the first and the last hand, the imports, the work on
+its hands that has not ended, and the data version. Call it to check that a key
+or a chat-app connection works, or to see the usage. The call counts do not
+include this call.
+
+Options:
+  --json             Print the result as JSON. Default when the output is piped.
+  --format <format>  Print as a table or as JSON. (choices: "json", "table")
+  -h, --help         Show this help.
+
+Alias of: vitamine account get
+
+Examples:
+  vitamine whoami
+  vitamine account get --json
+
+Exit codes: 0 done, 1 failure, 2 invalid input, 3 no valid API key, 4 limit
+  reached, 5 not found, 6 request too large, 7 format not supported, 8 conflict.
+Same tool elsewhere: MCP get_account, HTTP GET /v1/account.
+"
+`;
