@@ -80,12 +80,12 @@ From 0.1.0 on, each version is built and published by this repository's GitHub A
 ```sh
 npm ci --ignore-scripts
 npm run build
-npm pack @vitaminepoker/cli@0.1.0
-tar -xzf vitaminepoker-cli-0.1.0.tgz
+npm pack @vitaminepoker/cli@0.2.0
+tar -xzf vitaminepoker-cli-0.2.0.tgz
 diff -r dist package/dist
 ```
 
-Check out the tag of the same version first, here `v0.1.0`.
+Check out the tag of the same version first, here `v0.2.0`.
 
 ## Work on the code
 

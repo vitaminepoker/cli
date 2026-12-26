@@ -41,7 +41,8 @@ import {
   jsonResponse,
   newApiKey,
   runVitamine,
-  tempFolder
+  tempFolder,
+  UNKNOWN_FORM_LINE
 } from './fake-io.ts'
 
 type BeforeOpen = (file: string, time: number) => void
@@ -693,27 +694,184 @@ describe('vitamine import <path>', () => {
   })
 
   it.each([
-    ['an upload answer', 'PUT', 'in a form vitamine does not understand'],
-    ['a create_import answer', 'POST', "the tool's output schema"]
+    ['id', { id: undefined }, '"import.id"'],
+    ['id of another type', { id: 7 }, '"import.id"'],
+    ['time of arrival', { receivedAt: undefined }, '"import.receivedAt"'],
+    ['time of another type', { receivedAt: false }, '"import.receivedAt"'],
+    ['time, but an empty text,', { receivedAt: '' }, '"import.receivedAt"'],
+    ['time, but a word,', { receivedAt: 'later' }, '"import.receivedAt"'],
+    [
+      'id and no time of arrival',
+      { id: undefined, receivedAt: undefined },
+      '"import.id" and "import.receivedAt"'
+    ],
+    ['import at all', undefined, '"import"']
   ])(
-    'refuses %s that does not match its schema',
-    async (_label, method, text) => {
-      const file = written(`odd-${method}.txt`, `${POKERSTARS_HAND}\n`)
-      const fake = server()
+    'sends no file when the create_import answer has no %s that it can read, and names the field',
+    async (_label, change, field) => {
+      const file = written('odd-create.txt', `${POKERSTARS_HAND}\n`)
+      const fake = server('pending', 200, {
+        formatVersion: 1,
+        ...(change === undefined
+          ? {}
+          : { import: { ...importView('pending'), ...change } })
+      })
 
       const result = await runVitamine(['import', file], {
         env: { VITAMINE_API_KEY: newApiKey() },
-        fetch: async (request) =>
-          request.method === method
-            ? jsonResponse({ formatVersion: 1, import: { id: 7 } })
-            : fake.fetch(request)
+        fetch: fake.fetch
       })
 
       expect(result.exitCode).toBe(1)
-      expect(fake.seen.filter((seen) => seen.method === 'PUT')).toHaveLength(0)
-      expect(result.stderr).toContain(text)
+      expect(result.stdout).toBe('')
+      expect(JSON.parse(result.stderr)).toEqual({
+        code: 'internal',
+        message: `vitamine cannot read ${field} in the API answer, so it did not send the file.`,
+        hint: 'Check that VITAMINE_API_URL names the Vitamine API, and that vitamine is up to date.',
+        retryable: false
+      })
+      expect(fake.seen.map((request) => request.method)).toEqual(['POST'])
     }
   )
+
+  it.each([
+    ['lacks the id', { import: { id: undefined } }],
+    ['holds an id of another type', { import: { id: 7 } }],
+    ['holds no import', {}]
+  ])('refuses an upload answer that %s', async (_label, answer) => {
+    const file = written('odd-upload.txt', `${POKERSTARS_HAND}\n`)
+    const fake = server()
+
+    const result = await runVitamine(['import', file], {
+      env: { VITAMINE_API_KEY: newApiKey() },
+      fetch: (request) =>
+        request.method === 'PUT' ? jsonResponse(answer) : fake.fetch(request)
+    })
+
+    expect(result.exitCode).toBe(1)
+    expect(result.stdout).toBe('')
+    expect(JSON.parse(result.stderr)).toEqual({
+      code: 'internal',
+      message:
+        'vitamine sent the file, but cannot read "import.id" in the answer.',
+      hint: 'Check that VITAMINE_API_URL names the Vitamine API, and that vitamine is up to date. Then start the same vitamine import again: it sends the file only when it has not arrived.',
+      retryable: true
+    })
+  })
+
+  it('names the address alone when the upload fails with a page that is no answer of the API', async () => {
+    const file = written('bad-gateway.txt', `${POKERSTARS_HAND}\n`)
+    const fake = server()
+
+    const result = await runVitamine(['import', file], {
+      env: { VITAMINE_API_KEY: newApiKey() },
+      fetch: (request) =>
+        request.method === 'PUT'
+          ? new Response('<html></html>', { status: 502 })
+          : fake.fetch(request)
+    })
+
+    expect(result.exitCode).toBe(1)
+    expect(JSON.parse(result.stderr)).toMatchObject({
+      message:
+        'The upload answered with status 502 in a form vitamine does not understand.',
+      hint: 'Check that VITAMINE_API_URL names the Vitamine API.'
+    })
+  })
+
+  it('prints an added field of the import as JSON, with no line on the form', async () => {
+    const file = written('added-field.txt', `${POKERSTARS_HAND}\n`)
+    const fake = server()
+
+    const result = await runVitamine(['import', file], {
+      env: { VITAMINE_API_KEY: newApiKey() },
+      fetch: (request) =>
+        request.method === 'PUT'
+          ? jsonResponse({
+              formatVersion: 1,
+              import: { ...importView('processing'), later: 7 }
+            })
+          : fake.fetch(request)
+    })
+
+    expect(result.exitCode).toBe(0)
+    expect(JSON.parse(result.stdout)).toMatchObject({ import: { later: 7 } })
+    expect(result.stderr).toBe('')
+  })
+
+  it.each([
+    ['in a pipe', {}, undefined],
+    ['at a terminal', { stdoutTTY: true }, 2]
+  ])(
+    'sends the file and prints the upload answer as JSON with one line when that answer lacks a field it does not use, %s',
+    async (_label, format, indent) => {
+      const file = written('short-upload.txt', `${POKERSTARS_HAND}\n`)
+      const short = { id: IMPORT_ID, status: 'pending', later: [{ a: 1 }] }
+      const fake = server('pending', 200, {
+        import: { ...short, receivedAt: null }
+      })
+      let puts = 0
+
+      const result = await runVitamine(['import', file], {
+        ...format,
+        env: { VITAMINE_API_KEY: newApiKey() },
+        fetch: (request) => {
+          if (request.method !== 'PUT') return fake.fetch(request)
+          puts += 1
+          return jsonResponse({ import: short, more: 1 })
+        }
+      })
+
+      expect(puts).toBe(1)
+      expect(result.exitCode).toBe(0)
+      expect(result.stdout).toBe(
+        `${JSON.stringify({ import: short, more: 1, uploaded: true, leftOut: 0 }, null, indent)}\n`
+      )
+      expect(result.stderr).toBe(UNKNOWN_FORM_LINE)
+    }
+  )
+
+  it('prints the create_import answer as JSON with one line for a file that arrived before, and sends nothing more', async () => {
+    const file = written('short-again.txt', `${POKERSTARS_HAND}\n`)
+    const answer = {
+      import: { id: IMPORT_ID, receivedAt: '2026-11-17T10:00:01.000Z' },
+      formatVersion: 1
+    }
+    const fake = server('completed', 200, answer)
+
+    const result = await runVitamine(['import', file], {
+      env: { VITAMINE_API_KEY: newApiKey() },
+      fetch: fake.fetch
+    })
+
+    expect(result.exitCode).toBe(0)
+    expect(fake.seen.map((request) => request.method)).toEqual(['POST'])
+    expect(JSON.parse(result.stdout)).toEqual({
+      ...answer,
+      uploaded: false,
+      leftOut: 0
+    })
+    expect(result.stderr).toBe(UNKNOWN_FORM_LINE)
+  })
+
+  it('prints its summary, and no line on the form, when only the create_import answer lacks fields', async () => {
+    const file = written('short-create.txt', `${POKERSTARS_HAND}\n`)
+    const fake = server('pending', 200, {
+      import: { id: IMPORT_ID, receivedAt: null }
+    })
+
+    const result = await runVitamine(['import', file], {
+      env: { VITAMINE_API_KEY: newApiKey() },
+      fetch: fake.fetch,
+      stdoutTTY: true
+    })
+
+    expect(result.exitCode).toBe(0)
+    expect(result.stdout).toContain(
+      `Import ${IMPORT_ID}: pending (uploaded now)\n`
+    )
+    expect(result.stderr).toBe('')
+  })
 
   it.each([
     [

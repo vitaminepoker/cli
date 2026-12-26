@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 import {
   ANALYZE_HAND_VALUE_STATUS,
+  gradedRecommendedPlaySchema,
   HAND_VALUE_PRECISION_TEXT,
   TYPED_HAND_AMOUNT_UNIT,
   TYPED_HAND_POSITION,
@@ -19,8 +20,11 @@ import {
   IMPORTED_AT_THIS_STACK_TEXT,
   notGradedReasonSchema,
   openValue,
+  OTHER_SIZE_FREQUENCY_NULL,
   PLAYED_AT_TEXT,
+  POSTFLOP_FREQUENCY_NULL,
   PRECISION_TEXTS,
+  PREFLOP_FREQUENCY_NULL,
   PREFLOP_IMPORTED_LIMIT,
   PREFLOP_IMPORTED_LIMIT_BB,
   share,
@@ -74,11 +78,23 @@ const atThisStack = openValue(
   IMPORTED_AT_THIS_STACK_TEXT
 )
 
+const valuePrecisionPctPot = nullableNumber(
+  'Value precision in % of the pot',
+  HAND_VALUE_PRECISION_TEXT
+)
+const valuePrecisionBb = nullableNumber(
+  'Value precision in bb',
+  'The same precision in big blinds of this hand, rounded up at 4 decimals. Null with valuePrecisionPctPot.'
+)
+
 const mappedActionSchema = z.object({
   kind: openValue('Kind', ['fold', 'check', 'call', 'bet', 'raise', 'all_in']),
   amountBb: nullableNumber('Amount in bb', GRADE_NUMBER_TEXTS.solvedAmount),
   atThisStack,
-  frequency: share.meta({ title: 'Frequency' }),
+  frequency: share.nullable().meta({
+    title: 'Frequency',
+    description: `How often the solution takes this action with the player's hand at the other size. ${OTHER_SIZE_FREQUENCY_NULL}`
+  }),
   gapToBestPctPot: nullableNumber(
     'Gap to the best action, % of the pot',
     "The best action's value minus this action's value, in % of the solved pot at the decision, rounded toward 0 at 3 decimals. The best action leaves out every action whose atThisStack is not_possible, unless it is the action the player took. Null where the solution gives no value, and for an action whose atThisStack is not_possible, unless it is the action the player took."
@@ -86,7 +102,9 @@ const mappedActionSchema = z.object({
   gapToBestBb: nullableNumber(
     'Gap to the best action, in bb',
     'The same gap in big blinds, converted with the real pot, rounded toward 0 at 4 decimals.'
-  )
+  ),
+  valuePrecisionPctPot,
+  valuePrecisionBb
 })
 
 const solvedActionSchema = z.object({
@@ -98,8 +116,7 @@ const solvedActionSchema = z.object({
   atThisStack,
   frequency: share.nullable().meta({
     title: 'Frequency',
-    description:
-      "How often the solution takes this action with the player's hand (before the flop, with its hand class). Null on the river where the solution never arrives at the decision with this hand, after an earlier river action of the player that the solution never takes with it; the values, the gaps and the loss stay."
+    description: `How often the solution takes this action with the player's hand (before the flop, with its hand class). Null on the river where the solution never arrives at the decision with this hand, after an earlier river action of the player that the solution never takes with it; the values, the gaps and the loss stay. ${POSTFLOP_FREQUENCY_NULL} ${PREFLOP_FREQUENCY_NULL}`
   }),
   valuePctPot: nullableNumber(
     'Value in % of the pot',
@@ -125,14 +142,8 @@ const solvedActionSchema = z.object({
     'Typical value error in bb',
     TYPICAL_VALUE_ERROR_BB_TEXT
   ),
-  valuePrecisionPctPot: nullableNumber(
-    'Value precision in % of the pot',
-    HAND_VALUE_PRECISION_TEXT
-  ),
-  valuePrecisionBb: nullableNumber(
-    'Value precision in bb',
-    'The same precision in big blinds of this hand, rounded up at 4 decimals. Null with valuePrecisionPctPot.'
-  )
+  valuePrecisionPctPot,
+  valuePrecisionBb
 })
 
 const PRECISION_TEXT = `${PRECISION_TEXTS.meaning(SOLVED_POT)} ${PRECISION_TEXTS.nullRule} Null before the flop. ${PRECISION_TEXTS.river} There it is in % of the hand's own pot at the decision, rounded up at 3 decimals, and valuePrecisionPctPot holds a figure beside each value of the hand.`
@@ -245,6 +256,7 @@ const handDecisionSchema = z.object({
     title: 'Chosen action',
     description: 'The place in actions of the action the player took.'
   }),
+  recommendedPlay: gradedRecommendedPlaySchema,
   lossPctPot: nullableNumber('Loss in % of the pot', GRADE_NUMBER_TEXTS.loss),
   lossBb: nullableNumber('Loss in bb', GRADE_NUMBER_TEXTS.lossBb),
   largestPossibleLossPctPot,
@@ -260,7 +272,7 @@ const handDecisionSchema = z.object({
   valueStatus: openValue(
     'Value status',
     Object.values(ANALYZE_HAND_VALUE_STATUS),
-    'given: each action carries its own value. mapped_line: the line was mapped to a solved size, so only the gaps between actions are given (before the flop, a raise up to the decision). no_value: the solution gives no value here. '
+    'given: each action carries its own value, but on the river one that the solution almost never arrives after can have none. mapped_line: the line was mapped to a solved size, so only the gaps between actions are given (before the flop, a raise up to the decision). no_value: the solution gives no value here. '
   ),
   precisionPctPot: nullableNumber('Precision in % of the pot', PRECISION_TEXT),
   precisionBb: nullableNumber('Precision in bb', PRECISION_BB_TEXT),
@@ -460,7 +472,7 @@ export const getHandOutputSchema = z.object({
     .object({
       lossBb: nullableNumber(
         'Loss in bb',
-        "The sum of lossBb over the decisions above that have one, added exactly: the big blinds the player lost against the solution's best actions at those decisions, 0 or above. It adds every such loss: a loss before the flop is in big blinds of the solved game, and a loss after it is converted with the hand's pot. Null when no decision has a loss; null never means 0."
+        "The sum of lossBb over the decisions above that have one, added exactly, 0 or above. It adds every such loss: a loss before the flop is in big blinds of the solved game and counts only what is above the loss of the solution's own play of the hand, and a loss after it is what the player lost against the solution's best action, converted with the hand's pot. Null when no decision has a loss; null never means 0."
       ),
       decisionsCounted: count.meta({
         title: 'Decisions counted',

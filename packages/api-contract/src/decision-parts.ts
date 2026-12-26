@@ -3,6 +3,7 @@ import { z } from 'zod'
 import {
   ACTION_AT_THIS_STACK,
   openValue,
+  POSTFLOP_VALUE_PRECISION_TEXT,
   PRECISION_TEXTS,
   PREFLOP_LIMIT,
   share,
@@ -131,6 +132,9 @@ const UNDEALT_TEXT: ToolTexts = {
     'Null for a hand that no hand of the player who is not to act can be dealt beside: the game holds no play for it, and its weight after its own actions on the street is no reach of play.'
 }
 
+const NEVER_BROUGHT_TEXT =
+  'Null too on the flop and the turn for a hand that the solution never or almost never brings to the decision;'
+
 const POT_AT_DECISION = 'the pot at the decision'
 
 const RIVER_PRECISION_TEXT =
@@ -139,7 +143,7 @@ const RIVER_PRECISION_TEXT =
 const VALUE_PRECISION_TEXT = PRECISION_TEXTS.rangeValues(POT_AT_DECISION)
 
 const VALUE_PRECISIONS_TEXT: ToolTexts = {
-  get_strategy: `On the river only; absent on the flop and the turn. ${VALUE_PRECISION_TEXT} Null where the values are null.`,
+  get_strategy: `For each action, in the order of decision.actions. ${POSTFLOP_VALUE_PRECISION_TEXT(POT_AT_DECISION)} It only raises the action's value. A gap between two values of the hand reads against the decision's precision and the larger of their two figures. On the river: ${VALUE_PRECISION_TEXT.charAt(0).toLowerCase()}${VALUE_PRECISION_TEXT.slice(1)} Null where the values are null, and where no such figure exists. Absent before the flop, and, on the flop and the turn, in the rows of an answer to allHands or with more than 200 rows: name fewer hands in hands.`,
   analyze_ranges: `${VALUE_PRECISION_TEXT} Null where the values are null.`
 }
 
@@ -149,9 +153,6 @@ const VALUE_PRECISIONS_BB_TEXT: ToolTexts = {
   analyze_ranges:
     'The same precisions in big blinds, rounded up at 4 decimals. Null with valuePrecisionsPctPot.'
 }
-
-const PLAYER_NOT_IN_RANGE =
-  "Before the flop they are given also when not in range: the best action of a hand that the player's own earlier actions never bring here."
 
 const VALUES_TEXT: ToolTexts = {
   get_strategy:
@@ -527,14 +528,14 @@ function handRowOf(tool: DecisionTool) {
     }),
     rangeShare: share.meta({
       title: 'Range share',
-      description: `The hand's share of the range at this decision, counted as in rangeFrequency. Over every hand, rangeShare times frequencies adds up to rangeFrequency. Rounded at 6 decimals; a share above 0 shows at least 0.000001; 0 when no hand of the player who is not to act can be dealt beside it here.${inGetStrategy(tool, 'Before the flop it is the share of the whole hand class.')}`
+      description: `The hand's share of the range at this decision, counted as in rangeFrequency. Over every hand, rangeShare times frequencies adds up to rangeFrequency.${inGetStrategy(tool, 'On the flop and the turn rangeFrequency also counts a hand whose frequencies are null.')} Rounded at 6 decimals; a share above 0 shows at least 0.000001; 0 when no hand of the player who is not to act can be dealt beside it here.${inGetStrategy(tool, 'Before the flop it is the share of the whole hand class.')}`
     }),
     frequencies: z
       .array(share)
       .nullable()
       .meta({
         title: 'Frequencies',
-        description: `The hand's frequency of each action, in the order of decision.actions. Rounded frequencies may add up to 0.9999 or 1.0001. ${UNDEALT_TEXT[tool]}${inGetStrategy(tool, "Before the flop a hand class that the player's own earlier actions never bring here has weight 0 and shows its best action.")}`
+        description: `The hand's frequency of each action, in the order of decision.actions. Rounded frequencies may add up to 0.9999 or 1.0001. ${UNDEALT_TEXT[tool]}${inGetStrategy(tool, `${NEVER_BROUGHT_TEXT} its values stay.`)}${inGetStrategy(tool, "Before the flop a hand class that the player's own earlier actions never bring here has weight 0 and null frequencies.")}`
       }),
     valuesPctPot: z
       .array(z.number())
@@ -586,14 +587,14 @@ function playerOf(tool: DecisionTool) {
       .nullable()
       .meta({
         title: 'Frequencies',
-        description: `The hand's frequency of each action, in the order of decision.actions. Null when not in range. ${UNDEALT_TEXT[tool]}${inGetStrategy(tool, PLAYER_NOT_IN_RANGE)}`
+        description: `The hand's frequency of each action, in the order of decision.actions. Null when not in range. ${UNDEALT_TEXT[tool]}${inGetStrategy(tool, `${NEVER_BROUGHT_TEXT} its values stay while it is in range.`)}`
       }),
     valuesPctPot: z
       .array(z.number())
       .nullable()
       .meta({
         title: 'Values in % of the pot',
-        description: `${VALUES_TEXT[tool]} Null when not in range, or where the solution gives the hand no value.${inGetStrategy(tool, 'Before the flop they are given also when not in range.')}`
+        description: `${VALUES_TEXT[tool]} Null when not in range, or where the solution gives the hand no value.${inGetStrategy(tool, 'Before the flop they can be given also when not in range.')}`
       }),
     valuesBb: z
       .array(z.number())

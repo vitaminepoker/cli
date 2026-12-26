@@ -31,6 +31,7 @@ import {
   jsonLine,
   OUTPUT_FORMAT,
   plainText,
+  printUnknownForm,
   renderTable,
   type OutputFormat,
   type Printer
@@ -132,6 +133,10 @@ async function runTool(
   }
   const result = await callTool(io, router, tool, input, target)
   if (!result.ok) return printFailure(io, printer, result.failure)
+  if (!result.matchesSchema) {
+    printUnknownForm(printer, result.output)
+    return 0
+  }
   if (format === OUTPUT_FORMAT.json) {
     printer.out(`${jsonLine(result.output)}\n`)
     return 0

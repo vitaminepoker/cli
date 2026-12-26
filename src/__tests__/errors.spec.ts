@@ -296,7 +296,32 @@ describe('errors of a contract command', () => {
           headers: { 'content-type': 'application/json' }
         })
     ],
-    ['JSON of another shape with status 200', () => jsonResponse({ ok: true })],
+    ['a JSON list with status 200', () => jsonResponse([{ ok: true }])],
+    ['a JSON text with status 200', () => jsonResponse('ok')],
+    ['a JSON null with status 200', () => jsonResponse(null)],
+    ['an empty body with status 200', () => new Response('')],
+    ['no body with status 204', () => new Response(null, { status: 204 })],
+    [
+      'a plain text with status 200',
+      () =>
+        new Response('{"ok":true}', {
+          headers: { 'content-type': 'text/plain' }
+        })
+    ],
+    [
+      'the fields of a form with status 200',
+      () => new Response(new URLSearchParams({ ok: 'true' }))
+    ],
+    [
+      'JSON as a file to save, with status 200',
+      () =>
+        new Response('{"ok":true}', {
+          headers: {
+            'content-type': 'application/json',
+            'content-disposition': 'attachment; filename="answer.json"'
+          }
+        })
+    ],
     [
       'JSON that is not a public error with status 401',
       () => jsonResponse({ error: 'nope' }, 401)
@@ -368,19 +393,6 @@ describe('errors of a contract command', () => {
     expect(result.stderr).toBe(
       'Error: Bad?[2Jkey? [unauthorized]\nHint: Try? again\n'
     )
-  })
-
-  it('refuses an answer whose prefix does not match the contract', async () => {
-    const env = keyEnv()
-    const account = accountFor(env.VITAMINE_API_KEY)
-    const result = await runVitamine(['whoami'], {
-      env,
-      fetch: () =>
-        jsonResponse({ ...account, apiKey: { prefix: env.VITAMINE_API_KEY } })
-    })
-
-    expect(result.exitCode).toBe(1)
-    expect(errorOf(result.stderr).code).toBe('internal')
   })
 })
 

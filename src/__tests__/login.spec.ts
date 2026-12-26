@@ -250,6 +250,47 @@ describe('vitamine login --with-key', () => {
     expect(storedFile().apiUrl).toBe('https://example.test/base')
   })
 
+  it.each([
+    ['lacks it', { email: undefined }],
+    ['holds it as another type', { email: { address: 'x' } }],
+    ['holds nothing it knows', undefined]
+  ])(
+    'stores nothing and says why when the answer that names the e-mail %s',
+    async (_label, change) => {
+      const key = newApiKey()
+      const answer =
+        change === undefined ? { ok: true } : { ...accountFor(key), ...change }
+      const { result } = await loginWithKey(key, { fetch: okServer(answer) })
+
+      expect(result.exitCode).toBe(1)
+      expect(result.stdout).toBe('')
+      expect(JSON.parse(result.stderr)).toEqual({
+        code: 'internal',
+        message:
+          'vitamine cannot read "email" in the API answer, so it did not store the key.',
+        hint: 'Check that VITAMINE_API_URL names the Vitamine API, and that vitamine is up to date.',
+        retryable: false
+      })
+      expect(existsSync(configDir)).toBe(false)
+    }
+  )
+
+  it('stores the key when the answer holds the e-mail and lacks another field', async () => {
+    const key = newApiKey()
+    const account = accountFor(key)
+    const { result } = await loginWithKey(key, {
+      fetch: okServer({ ...account, usage: undefined, handsPlayed: '120' })
+    })
+
+    expect(result.exitCode).toBe(0)
+    expect(JSON.parse(result.stdout)).toEqual({
+      email: account.email,
+      credentialsFile: file
+    })
+    expect(result.stderr).toBe('')
+    expect(storedFile().apiKey).toBe(key)
+  })
+
   it('stores nothing and exits with 3 when the server refuses the key', async () => {
     const key = newApiKey()
     const result = await runVitamine(

@@ -198,4 +198,7 @@ export async function runVitamine(
   }
 }
 
+export const UNKNOWN_FORM_LINE =
+  'This version of vitamine does not know the form of this answer: a field is missing or has changed. vitamine printed the whole answer as JSON. If VITAMINE_API_URL is set, check it. To update vitamine: npm install -g @vitaminepoker/cli\n'
+
 export const ANSI = '\u001b['

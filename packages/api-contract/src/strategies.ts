@@ -20,15 +20,16 @@ import {
   echoActionSchema,
   handBlockSchema,
   nearestSolvedSpotSchema,
+  strategyRecommendedPlaySchema,
   typedHandActionSchema
 } from './hand-analysis.ts'
 import { count, notAnsweredTextSchema, openValue } from './query-blocks.ts'
 import {
   RANGE_GROUP_KEY,
   RANGE_MAX_GROUP_BY,
-  rangeGroupRowSchema,
   rangeShareSidesRowSchema,
-  rangeValueAtFlopSchema
+  rangeValueAtFlopSchema,
+  strategyRangeGroupRowSchema
 } from './range-groups.ts'
 import { formatVersionSchema } from './schemas.ts'
 
@@ -70,10 +71,10 @@ const HAND_MESSAGE =
   'A hand is two cards such as AhKd, or a hand class such as AKs, AKo or 77.'
 
 const SCENARIO_TEXT =
-  'The key of a scenario of get_catalog, such as btn_open_bb_call: a short form of players and preflopActions. It stands for the table and the play before the flop of the solved spot of that scenario nearest to effectiveStack: each raise as a multiple of the bet it faces, the call, and every other seat folding, such as btn:raise_to:2.5x, bb:raise_to:4.4x, btn:raise_to:2.5x, bb:call in a 4-bet pot. The answer shows them in hand. Give scenario, or players with preflopActions.'
+  'The key of a scenario of get_catalog, such as btn_open_bb_call: a short form of players and preflopActions. It stands for the table and the play before the flop of the solved spot of that scenario nearest to effectiveStack: each raise as a multiple of the bet it faces, the call, and every other seat folding, such as btn:raise_to:2.5x, bb:raise_to:4.4x, btn:raise_to:2.5x, bb:call in a 4-bet pot. Give scenario, or players with preflopActions.'
 
 const PREFLOP_ACTIONS_TEXT =
-  "The actions before the flop, each with its position, such as btn:raise_to:2.5x and bb:call, read as in analyze_hand. A player who faces a bet and is passed over is read as folding, also when no action after the flop follows; the player's own fold and a check are never read in. Required with players."
+  "The actions before the flop, each with its position, such as btn:raise_to:2.5x and bb:call, read as in analyze_hand. A player who faces a bet and is passed over is read as folding, also when no action after the flop follows; the player's own fold and a check are never read in. Given with players."
 
 export const preflopBlockInput = {
   scenario: z.string().regex(STRATEGY_SCENARIO_PATTERN).optional().meta({
@@ -98,7 +99,7 @@ export const getStrategyInputSchema = z.strictObject({
     .optional()
     .meta({
       title: 'Actions before the flop',
-      description: `${PREFLOP_ACTIONS_TEXT} With no board it may be empty, and the actions stop before the decision asked.`
+      description: `${PREFLOP_ACTIONS_TEXT} With no board it may be empty or left out when nobody has acted, and the actions stop before the decision asked.`
     }),
   playerPosition: z
     .enum(Object.values(TYPED_HAND_POSITION))
@@ -218,10 +219,28 @@ const typicalValueErrors = {
   })
 }
 
-const strategyHandRowSchema = strategyParts.handRow.extend(typicalValueErrors)
+const gapsWithoutValues = {
+  gapsToBestPctPot: z.array(z.number()).nullable().optional().meta({
+    title: 'Gaps to the best action in % of the pot',
+    description:
+      "Only before the flop, in a line with a raise read at another size (nearest_size or nearest_size_far in hand.actions), where valuesPctPot is null; absent elsewhere, because the values hold the gaps. For each action of decision.actions, in the same order: the best action's value minus this action's value in the solved game, so the best action has 0, in % of the solved pot after a call at the decision, rounded toward 0 at 3 decimals. They are the numbers of gapToBestPctPot in analyze_hand at the same decision. Null where the solution gives the hand no value here."
+  }),
+  gapsToBestBb: z.array(z.number()).nullable().optional().meta({
+    title: 'Gaps to the best action in bb',
+    description:
+      'The same gaps in big blinds of the solved game, rounded toward 0 at 4 decimals. Absent and null with gapsToBestPctPot.'
+  })
+}
+
+const strategyHandRowSchema = strategyParts.handRow.extend({
+  ...typicalValueErrors,
+  ...gapsWithoutValues
+})
 
 const strategyPlayerSchema = strategyParts.player.extend({
   ...typicalValueErrors,
+  ...gapsWithoutValues,
+  recommendedPlay: strategyRecommendedPlaySchema,
   madeHand: strategyParts.player.shape.madeHand.nullable().meta({
     title: 'Made hand',
     description:
@@ -337,7 +356,7 @@ export const getStrategyOutputSchema = z.object({
   notAnsweredReason: openValue(
     'Not answered reason',
     Object.values(STRATEGY_NOT_ANSWERED_REASON),
-    "Null when the decision is answered. spot_not_covered: no solved spot answers this hand and flop or, before the flop, the table has two players or no answer exists before the flop; scenario and decision are null and every list is empty. multiway: three or more players see the flop. line_outside_tree: the solved game ends before the actions do, such as after a bet read as the solved all-in and called while the hand's chips remain; decision is the last decision reached. no_decision_follows: No decision follows the last action: it folds, it calls an all-in, or it ends the river. decision is the last decision reached; remove the last action to ask it. ranges_never_meet: on the river, no hand of one player's range and hand of the other's can be dealt together, so the river has no game; decision is null and every list is empty. action_outside_tree: the decision has no solved action of the action's kind. across_all_in: an all-in stands where the decision has a sized bet or raise, or a bet or a raise where it holds only an all-in, or none, or the stack cannot pay the play before the flop (then decision is null). node_not_reached: before the flop, the solution never takes an earlier action of another player on the line, as the solved game reads it, with any hand. The decision has no numbers, whatever the player's cards. failedActionIndex names the action to remove to ask an earlier decision. A line that only the own earlier actions of the player to act leave out is answered, with rangeFrequency null. not_answered_now: no answer is available before the flop now; call again later. decision is null and every list is empty. With a reason other than spot_not_covered, multiway, ranges_never_meet and not_answered_now, decision is the last decision reached, with its solved actions to choose from, hands, rangeGroups and nonActingRangeGroups are empty, and player is null. Before the flop, to ask the decision of an action of hand.actions again, whatever the reason: remove that action and every later one, send that action's own position as playerPosition, and leave playerCards out unless they are that player's. "
+    "Null when the decision is answered. spot_not_covered: no solved spot answers this hand and flop or, before the flop, the table has two players or no answer exists before the flop; scenario and decision are null and every list is empty. multiway: three or more players see the flop. line_outside_tree: the solved game ends before the actions do, such as after a bet read as the solved all-in and called while the hand's chips remain or, before the flop, after two calls of an all-in, where it lets no fourth player in; decision is the last decision reached. no_decision_follows: No decision follows the last action: it folds, it calls an all-in, or it ends the river. decision is the last decision reached; remove the last action to ask it. ranges_never_meet: on the river, no hand of one player's range and hand of the other's can be dealt together, so the river has no game; decision is null and every list is empty. action_outside_tree: the decision has no solved action of the action's kind. across_all_in: an all-in stands where the decision has a sized bet or raise, or a bet or a raise where it holds only an all-in, or none, or the stack cannot pay the play before the flop (then decision is null). node_not_reached: before the flop, the solution never takes an earlier action of another player on the line, as the solved game reads it, with any hand. The decision has no numbers, whatever the player's cards. failedActionIndex names the action to remove to ask an earlier decision. A line that only the own earlier actions of the player to act leave out is answered, with rangeFrequency null. not_answered_now: no answer is available before the flop now; call again later. decision is null and every list is empty. With a reason other than spot_not_covered, multiway, ranges_never_meet and not_answered_now, decision is the last decision reached, with its solved actions to choose from, hands, rangeGroups and nonActingRangeGroups are empty, and player is null. Before the flop, to ask the decision of an action of hand.actions again, whatever the reason: remove that action and every later one, send that action's own position as playerPosition, and leave playerCards out unless they are that player's. "
   ).nullable(),
   notAnsweredText: notAnsweredTextSchema,
   failedActionIndex: count.nullable().meta({
@@ -386,7 +405,7 @@ export const getStrategyOutputSchema = z.object({
     description:
       'One row for each asked hand of the starting range of the player to act that holds no card of the board, in the order of the cards. Before the flop: one row for each hand class asked, also one with weight 0. Empty without hands or allHands.'
   }),
-  rangeGroups: z.array(rangeGroupRowSchema).meta({
+  rangeGroups: z.array(strategyRangeGroupRowSchema).meta({
     title: 'Range groups',
     description:
       "With groupBy: one row for each group of the acting player's range that is at the decision, in the order of get_catalog's values, by the first key and then the second. A row's costs are null where the decision's cost is null. Before the flop the rows count hand classes. Empty without groupBy, and when the decision is not answered."

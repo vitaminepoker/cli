@@ -7,7 +7,9 @@ import {
   jsonResponse,
   newApiKey,
   okServer,
-  runVitamine
+  runVitamine,
+  UNKNOWN_FORM_LINE,
+  type FakeOptions
 } from './fake-io.ts'
 
 const TABLE_LABELS = [
@@ -38,6 +40,119 @@ function setup() {
     fetch: okServer(account)
   }
 }
+
+const CHANGES: [string, Record<string, unknown>][] = [
+  ['lacks a field', { usage: undefined }],
+  ['holds a field of another type', { handsPlayed: '120' }],
+  ['holds null where a value stood', { email: null }]
+]
+
+const FORMATS: [string, string[], FakeOptions, number | undefined][] = [
+  ['in a pipe', [], {}, undefined],
+  ['with --json', ['--json'], { stdoutTTY: true }, undefined],
+  ['with --format table in a pipe', ['--format', 'table'], {}, 2],
+  ['at a terminal', [], { stdoutTTY: true, stderrTTY: true }, 2]
+]
+
+describe('an answer of another form', () => {
+  it.each(
+    FORMATS.flatMap(([format, flags, options, indent]) =>
+      CHANGES.map(([what, change]) => ({
+        format,
+        flags,
+        options,
+        indent,
+        what,
+        change
+      }))
+    )
+  )(
+    "an answer that does not match the tool's output schema is printed as JSON, with one line on standard error and exit code 0: it $what, $format",
+    async ({ flags, options, indent, change }) => {
+      const { env, account } = setup()
+      const answer = { ...account, ...change, later: [{ a: 1 }] }
+      const result = await runVitamine(['whoami', ...flags], {
+        ...options,
+        env,
+        fetch: okServer(answer)
+      })
+
+      expect(result.exitCode).toBe(0)
+      expect(result.stdout).toBe(`${JSON.stringify(answer, null, indent)}\n`)
+      expect(result.stderr).toBe(UNKNOWN_FORM_LINE)
+    }
+  )
+
+  it.each(FORMATS)(
+    'an answer that matches prints no such line, also with a field more: %s',
+    async (_format, flags, options) => {
+      const { env, account } = setup()
+      const result = await runVitamine(['whoami', ...flags], {
+        ...options,
+        env,
+        fetch: okServer({ ...account, fieldOfALaterVersion: 7 })
+      })
+
+      expect(result.exitCode).toBe(0)
+      expect(result.stdout).toContain('fieldOfALaterVersion')
+      expect(result.stderr).not.toContain('does not know the form')
+    }
+  )
+
+  it.each(FORMATS)(
+    'a refusal of the server is read as before: %s',
+    async (_format, flags, options, indent) => {
+      const { env } = setup()
+      const refusal = {
+        code: 'limit_reached',
+        message: 'A limit of this account is reached.',
+        retryable: true
+      }
+      const result = await runVitamine(['whoami', ...flags], {
+        ...options,
+        env: { ...env, NO_COLOR: '1' },
+        fetch: () => jsonResponse(refusal, 429)
+      })
+
+      expect(result.exitCode).toBe(4)
+      expect(result.stdout).toBe('')
+      expect(result.stderr).toBe(
+        indent === undefined
+          ? `${JSON.stringify(refusal)}\n`
+          : 'Error: A limit of this account is reached. [limit_reached]\n'
+      )
+    }
+  )
+
+  it('hides the key in it, and escapes control characters', async () => {
+    const { key, env, account } = setup()
+    const answer = { ...account, apiKey: { prefix: key }, name: 'A\u009b2J' }
+    const result = await runVitamine(['whoami'], {
+      env,
+      fetch: okServer(answer)
+    })
+
+    expect(result.exitCode).toBe(0)
+    expect(result.stdout).not.toContain('\u009b')
+    expect(JSON.parse(result.stdout)).toEqual({
+      ...answer,
+      apiKey: { prefix: 'vit_[redacted]' }
+    })
+    expect(result.stderr).toBe(UNKNOWN_FORM_LINE)
+  })
+
+  it('hides a part of the key that is longer than its prefix', async () => {
+    const { key, env, account } = setup()
+    const result = await runVitamine(['whoami'], {
+      env,
+      fetch: okServer({ ...account, apiKey: { prefix: key.slice(0, 13) } })
+    })
+
+    expect(result.exitCode).toBe(0)
+    expect(result.stdout).toContain('"prefix":"vit_[redacted]"')
+    expect(result.stdout).not.toContain(key.slice(0, 13))
+  })
+})
 
 describe('vitamine account get and vitamine whoami', () => {
   it.each([[['whoami']], [['account', 'get']]])(

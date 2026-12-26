@@ -8,8 +8,18 @@ import {
   differenceKindSchema,
   GRADE_NUMBER_TEXTS,
   openValue,
+  OTHER_SIZE_FREQUENCY_NULL,
+  POSTFLOP_FREQUENCY_NULL,
+  POSTFLOP_LOSS_TEXT,
+  POSTFLOP_VALUE_PRECISION_READING,
+  POSTFLOP_VALUE_PRECISION_TEXT,
   PRECISION_TEXTS,
+  PREFLOP_FREQUENCY_NULL,
   PREFLOP_LIMIT,
+  PREFLOP_LOSS_ABOVE,
+  PREFLOP_LOSS_OF_ZERO,
+  PREFLOP_LOSS_WITHOUT_PLAY,
+  RIVER_REASON_TEXT,
   share,
   SHOWN_SIZE_MATCH,
   SIZE_MATCH_TEXTS,
@@ -388,7 +398,7 @@ export const nearestSolvedSpotSchema = z.object({
 const BEST_AT_STACK =
   "On the flop and the turn, the best action is one that the hand's game has: an action whose atThisStack is not_possible is left out, unless it is the solved action the player's action was read as."
 
-export const HAND_VALUE_PRECISION_TEXT = `${PRECISION_TEXTS.handValue('the pot at the decision')} Null before the river, and where the gap is null.`
+export const HAND_VALUE_PRECISION_TEXT = `${POSTFLOP_VALUE_PRECISION_TEXT(SOLVED_POT)} ${POSTFLOP_VALUE_PRECISION_READING} ${PRECISION_TEXTS.handValue('the pot at the decision')} Null before the flop, where the gap is null, and where no such figure exists.`
 
 export const TYPICAL_VALUE_ERROR_TEXT =
   "Before the flop: the typical size of the error of this action's value. It is not a limit: largestPossibleLossPctPot is. In % of the solved pot after a call at the decision, rounded up at 3 decimals. Null where no such figure exists, where valuePctPot is null, and on the flop and the turn."
@@ -396,10 +406,69 @@ export const TYPICAL_VALUE_ERROR_TEXT =
 export const TYPICAL_VALUE_ERROR_BB_TEXT =
   'The same typical error in big blinds of the solved game, rounded up at 4 decimals. Null with typicalValueErrorPctPot.'
 
+export const RECOMMENDED_PLAY_KIND = {
+  fold: ANALYZE_HAND_SOLVED_ACTION_KIND.fold,
+  call: ANALYZE_HAND_SOLVED_ACTION_KIND.call,
+  raise: ANALYZE_HAND_SOLVED_ACTION_KIND.raise
+} as const
+
+const RECOMMENDED_PLACE = {
+  kind: openValue('Kind', Object.values(RECOMMENDED_PLAY_KIND)),
+  index: count.meta({
+    title: 'Place',
+    description:
+      "The action's place in the decision's actions, from 0, with its frequency and its value."
+  })
+}
+
+const RECOMMENDED_PLAY_NULL =
+  'where the solution never arrives at the decision with the hand class, where two players have called the last raise and the solved game lets no third one call, and where the action so named is a raise worth less than the fold by more than the error of the two values.'
+
+const recommendedPlayShape = z.object({
+  ...RECOMMENDED_PLACE,
+  second: z
+    .object({
+      ...RECOMMENDED_PLACE,
+      valueBelowBb: z.number().meta({
+        title: 'Value below in bb',
+        description:
+          'How much less this action is worth than the first one, in big blinds of the solved game, rounded toward 0 at 4 decimals.'
+      }),
+      errorBb: nullableNumber(
+        'Error in bb',
+        'The error of that difference: the square root of the sum of the squares of the two typical value errors, in big blinds of the solved game, rounded up at 4 decimals. Null in a mapped line, where no typical value error is shown.'
+      )
+    })
+    .nullable()
+    .meta({
+      title: 'Second',
+      description:
+        'A second action that cannot be told apart from the first: also taken at least one time in four, and worth less by no more than errorBb. Null where there is none.'
+    })
+})
+
+const RECOMMENDED_PLAY_TEXT =
+  "Before the flop, for the player's hand class: the action to take at this decision. Of the actions that the solution takes with the hand at least one time in four, it is the one with the highest value. Where that is a call worth less than the fold by more than the error of the two values (the square root of the sum of the squares of their typical value errors), it is the fold, however often the solution calls. It is decided before the numbers are rounded, so a shown frequency of 0.25, or a gap equal to its error, can stand on either side. It is one hand at one decision, never a plan for a whole range. Neither this action nor second has a loss. It is the play of the solved spot, also where the hand has another stack or another raise size."
+
+export const gradedRecommendedPlaySchema = recommendedPlayShape
+  .nullable()
+  .meta({
+    title: 'Recommended play',
+    description: `${RECOMMENDED_PLAY_TEXT} Read it with differencesFromSolvedSpot. Null after the flop, where the decision is not graded, ${RECOMMENDED_PLAY_NULL}`
+  })
+
+export const strategyRecommendedPlaySchema = recommendedPlayShape
+  .nullable()
+  .optional()
+  .meta({
+    title: 'Recommended play',
+    description: `${RECOMMENDED_PLAY_TEXT} Read it with the distances of nearestSolvedSpots and each sizeRatio of hand.actions. Absent after the flop. Null ${RECOMMENDED_PLAY_NULL}`
+  })
+
 const LOSS_TEXT =
   "The best action's value minus the value of the solved action the player's action was read as, in % of the solved pot at the decision (on the river, of the hand's own pot at the decision), rounded toward 0 at 3 decimals. The best is the largest value, not the value of the mixed strategy. " +
   BEST_AT_STACK +
-  " Before the flop: the same difference of the two values of the solved game, each inside the solved game's two ends at the decision, in % of the solved pot after a call at the decision, rounded toward 0 at 3 decimals."
+  ` ${POSTFLOP_LOSS_TEXT} ${PREFLOP_LOSS_ABOVE} It is in % of the solved pot after a call at the decision, rounded toward 0 at 3 decimals, and 0 where lossBb is 0. ${PREFLOP_LOSS_OF_ZERO} ${PREFLOP_LOSS_WITHOUT_PLAY}`
 
 const preflopBb = (rounding: string) =>
   `Before the flop: the same number in the solved game, in big blinds. ${rounding} The solved game has its own stacks and raise sizes, so it is this hand's number only where the effective stack is 100 big blinds and the hand's raises are the solved ones. differencesFromSolvedSpot names the stack when it is not 100 big blinds, and the open whenever it differs. It also names a later raise more than 5% from its solved total, and at least one hundredth of the amount unit. An all-in raise is not named.`
@@ -435,7 +504,7 @@ const solvedActionSchema = z.object({
   ),
   frequency: share.nullable().meta({
     title: 'Frequency',
-    description: `${FREQUENCY_TEXT} Null on the river where the solution never arrives at the decision with this hand, after an earlier river action of the player that the solution never takes with it; the values, the gaps and the loss stay.`
+    description: `${FREQUENCY_TEXT} Null on the river where the solution never arrives at the decision with this hand, after an earlier river action of the player that the solution never takes with it; the values, the gaps and the loss stay. ${POSTFLOP_FREQUENCY_NULL} ${PREFLOP_FREQUENCY_NULL}`
   }),
   valuePctPot: nullableNumber(
     'Value in % of the pot',
@@ -477,9 +546,14 @@ const mappedActionSchema = z.object({
   kind: solvedActionSchema.shape.kind,
   amountBb: nullableNumber('Amount in bb', GRADE_NUMBER_TEXTS.solvedAmount),
   atThisStack: solvedActionSchema.shape.atThisStack,
-  frequency: share.meta({ title: 'Frequency', description: FREQUENCY_TEXT }),
+  frequency: share.nullable().meta({
+    title: 'Frequency',
+    description: `${FREQUENCY_TEXT} ${OTHER_SIZE_FREQUENCY_NULL}`
+  }),
   gapToBestPctPot: solvedActionSchema.shape.gapToBestPctPot,
-  gapToBestBb: solvedActionSchema.shape.gapToBestBb
+  gapToBestBb: solvedActionSchema.shape.gapToBestBb,
+  valuePrecisionPctPot: solvedActionSchema.shape.valuePrecisionPctPot,
+  valuePrecisionBb: solvedActionSchema.shape.valuePrecisionBb
 })
 
 const largestPossibleLossPctPot = nullableNumber(
@@ -504,7 +578,7 @@ const otherSizeSchema = z.object({
   }),
   lossPctPot: nullableNumber(
     'Loss in % of the pot',
-    "The best action's value minus the value of the solved action the player's action was read as, at the other size, in % of the solved pot of the decision that the other size reaches, rounded toward 0 at 3 decimals. The best action is one that the hand's game has, as for the loss of the decision."
+    "The best action's value minus the value of the solved action the player's action was read as, at the other size, in % of the solved pot of the decision that the other size reaches, rounded toward 0 at 3 decimals. The best action is one that the hand's game has, and the chosen action's valuePrecision at the other size is taken off, never below 0, as for the loss of the decision."
   ),
   lossBb: nullableNumber(
     'Loss in bb',
@@ -614,12 +688,12 @@ const decisionSchema = z.object({
   coverage: openValue(
     'Coverage',
     Object.values(ANALYZE_HAND_COVERAGE),
-    'graded: the decision has a loss. frequency_only: the solution never arrives here with this hand, or too rarely to give it values, so it gives frequencies and no value. not_graded: see notGradedReason. open: the decision the player still faces, after the last action of the hand; it is the last entry, on the flop, the turn or the river, and has no chosen action and no loss. Where the solution gives no grade there, that last entry keeps frequency_only or not_graded, with chosen null and actionIndex equal to the number of entries of hand.actions. '
+    'graded: the decision has a loss. frequency_only: the solution gives this hand frequencies here and no value, because it never arrives here with this hand, or too rarely to give it values; or, on the river, because it never or almost never arrives at the play after the action that the player took, or after the one with the highest value, so what that action is worth cannot be told. A call, a fold and a check that ends the hand keep a loss there while another action has a value. not_graded: see notGradedReason. open: the decision the player still faces, after the last action of the hand; it is the last entry, on the flop, the turn or the river, and has no chosen action and no loss. Where the solution gives no grade there, that last entry keeps frequency_only or not_graded, with chosen null and actionIndex equal to the number of entries of hand.actions. '
   ),
   notGradedReason: openValue(
     'Not graded reason',
     Object.values(ANALYZE_HAND_NOT_GRADED_REASON),
-    "Null when the decision is graded or open. multiway: three or more players see the flop. spot_not_covered: no solved spot answers this hand; before the flop, no answer exists before the flop, or the table has two players. hand_not_in_range: the solved range does not hold the player's cards. action_outside_tree: the solved tree has no such action here, such as a call before the flop where the tree allows none. across_all_in: an all-in stands where the tree has a sized bet or raise, or a call that leaves chips, or the other way round. line_outside_tree: an earlier action of the hand left the tree, or the tree before the flop ended there. node_not_reached: the solution never arrives here with this hand, or too rarely to give it values. Before the flop: the solution plays another player's earlier actions, as the solved game reads them, with no hand. So it never arrives at this decision, whatever the player's cards and own actions. The decision has no numbers, and calling again gives the same answer. On the flop and the turn coverage is frequency_only, and on the river the decision has no numbers. not_answered_now: no answer is available before the flop now; call again later. The decisions on the flop, the turn and the river are graded as usual. "
+    `Null when the decision is graded or open. multiway: three or more players see the flop. spot_not_covered: no solved spot answers this hand; before the flop, no answer exists before the flop, or the table has two players. hand_not_in_range: the solved range does not hold the player's cards. action_outside_tree: the solved tree has no such action here, such as a call before the flop where the tree allows none. across_all_in: an all-in stands where the tree has a sized bet or raise, or a call that leaves chips, or the other way round. line_outside_tree: an earlier action of the hand left the tree, or the tree before the flop ended there, such as after two calls of an all-in, where it lets no fourth player in. node_not_reached: the solution never arrives here with this hand, or too rarely to give it values. Before the flop: either the solution plays another player's earlier actions, as the solved game reads them, with no hand, so it never arrives at this decision, whatever the player's cards and own actions; or it never arrives here with the player's hand class, after an earlier action of the player that it never takes with it, and gives no numbers for it. The decision has no numbers, and calling again gives the same answer. On the flop and the turn coverage is frequency_only. ${RIVER_REASON_TEXT} not_answered_now: no answer is available before the flop now; call again later. The decisions on the flop, the turn and the river are graded as usual. `
   ).nullable(),
   actions: z.array(solvedActionSchema).meta({
     title: 'Solved actions',
@@ -631,6 +705,7 @@ const decisionSchema = z.object({
     description:
       "The place in actions of the solved action the player's action was read as. Null when actions is empty, and for the open decision."
   }),
+  recommendedPlay: gradedRecommendedPlaySchema,
   lossPctPot: nullableNumber('Loss in % of the pot', LOSS_TEXT),
   lossBb: nullableNumber(
     'Loss in bb',
@@ -649,7 +724,7 @@ const decisionSchema = z.object({
   valueStatus: openValue(
     'Value status',
     Object.values(ANALYZE_HAND_VALUE_STATUS),
-    "given: each action carries its own value. mapped_line: on the flop and the turn, the player's action or an earlier action after the flop was matched to a solved size and not exactly; on the river, an action of the flop or the turn was; before the flop, the player's raise or an earlier raise before the flop was; so only the gaps between actions are given. no_value: no value is given here. "
+    "given: each action carries its own value, but on the river one that the solution almost never arrives after can have none. mapped_line: on the flop and the turn, the player's action or an earlier action after the flop was matched to a solved size and not exactly; on the river, an action of the flop or the turn was; before the flop, the player's raise or an earlier raise before the flop was; so only the gaps between actions are given. no_value: no value is given here. "
   ),
   precisionPctPot: nullableNumber(
     'Precision in % of the pot',

@@ -9,7 +9,8 @@ import type { Io } from './io.ts'
 import { USER_AGENT } from './version.ts'
 
 export type ApiResult =
-  { ok: true; output: unknown } | { ok: false; failure: CliFailure }
+  | { ok: true; output: unknown; matchesSchema: boolean }
+  | { ok: false; failure: CliFailure }
 
 class NetworkFailure extends Error {}
 
@@ -28,7 +29,18 @@ const FIRST_ERROR_STATUS = 400
 
 const SERVER_ERROR_MARK = 'vitamine_server_error'
 
+export const CHECK_ADDRESS_AND_VERSION =
+  'Check that VITAMINE_API_URL names the Vitamine API, and that vitamine is up to date.'
+
 type CallTarget = { base: URL; origin: string; key: string }
+
+function isJsonObject(value: unknown) {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    Object.getPrototypeOf(value) === Object.prototype
+  )
+}
 
 function failure(message: string, hint?: string): ApiResult {
   return { ok: false, failure: { error: internalError(message, hint) } }
@@ -110,11 +122,15 @@ export async function callTool(
       'Check that VITAMINE_API_URL names the Vitamine API.'
     )
   }
-  if (!tool.outputSchema.safeParse(output).success) {
+  if (!isJsonObject(output)) {
     return failure(
-      "The API answer does not match the tool's output schema.",
-      'Check that VITAMINE_API_URL names the Vitamine API, and that vitamine is up to date.'
+      'The API answered in a form vitamine does not understand.',
+      CHECK_ADDRESS_AND_VERSION
     )
   }
-  return { ok: true, output }
+  return {
+    ok: true,
+    output,
+    matchesSchema: tool.outputSchema.safeParse(output).success
+  }
 }

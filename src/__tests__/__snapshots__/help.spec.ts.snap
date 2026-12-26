@@ -103,7 +103,7 @@ exports[`the help text > of ["help","records"] 1`] = `
 "What the service records:
 
 Where a description says that the question is recorded, the service keeps it
-until the account is deleted: the input as sent, with our API keys, signed JWT
+until the data is erased: the input as sent, with our API keys, signed JWT
 access tokens and some refused data replaced, when the input holds at most 16
 kB; the time, the way in and the key or app; facts of the call (the calling
 program, sizes, fingerprints, the data version) and for some tools the kind of

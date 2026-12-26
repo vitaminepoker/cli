@@ -11,9 +11,9 @@ import {
 import path from 'node:path'
 
 import type { Command } from 'commander'
+import { z } from 'zod'
 
 import {
-  createImportOutputSchema,
   DETECTED_SITE,
   IMPORT_ID_PATTERN,
   IMPORT_UPLOAD_LIMIT_BYTES,
@@ -53,7 +53,7 @@ import {
   zipMembers
 } from '@repo/hand-history/zip'
 
-import { callTool } from '../api-client.ts'
+import { callTool, CHECK_ADDRESS_AND_VERSION } from '../api-client.ts'
 import {
   internalError,
   invalidUsage,
@@ -66,7 +66,13 @@ import type { ContractRouter } from '../contract-router.ts'
 import { errorCode } from '../credentials.ts'
 import type { Io } from '../io.ts'
 import { addOutputOptions, type OutputOptions } from '../output-options.ts'
-import { chooseFormat, jsonLine, OUTPUT_FORMAT, plainText } from '../output.ts'
+import {
+  chooseFormat,
+  jsonLine,
+  OUTPUT_FORMAT,
+  plainText,
+  printUnknownForm
+} from '../output.ts'
 import type { RunState } from '../run-state.ts'
 import { USER_AGENT } from '../version.ts'
 import { builtInSummary } from './describe-commands.ts'
@@ -501,8 +507,20 @@ export async function loadLocalFile(
   }
 }
 
+const uploadAnswerSchema = z.looseObject({
+  import: z.looseObject({ id: z.string() })
+})
+
+const createAnswerSchema = z.looseObject({
+  import: uploadImportOutputSchema.shape.import
+    .pick({ id: true, receivedAt: true })
+    .loose()
+})
+
+type ImportAnswer = z.infer<typeof uploadAnswerSchema>
+
 type Uploaded =
-  { ok: true; import: PublicImportView } | { ok: false; failure: CliFailure }
+  { ok: true; answer: ImportAnswer } | { ok: false; failure: CliFailure }
 
 async function upload(
   io: Io,
@@ -559,9 +577,20 @@ async function upload(
     body = undefined
   }
   if (response.ok) {
-    const parsed = uploadImportOutputSchema.safeParse(body)
-    if (parsed.success && parsed.data.import.id === importId) {
-      return { ok: true, import: parsed.data.import }
+    const parsed = uploadAnswerSchema.safeParse(body)
+    if (!parsed.success) {
+      return {
+        ok: false,
+        failure: {
+          error: internalError(
+            'vitamine sent the file, but cannot read "import.id" in the answer.',
+            `${CHECK_ADDRESS_AND_VERSION} Then start the same vitamine import again: it sends the file only when it has not arrived.`
+          )
+        }
+      }
+    }
+    if (parsed.data.import.id === importId) {
+      return { ok: true, answer: parsed.data }
     }
   } else {
     const parsed = publicErrorSchema.safeParse(body)
@@ -657,16 +686,20 @@ async function importFile(
     call.target
   )
   if (!created.ok) return printFailure(io, printer, created.failure)
-  const parsed = createImportOutputSchema.safeParse(created.output)
+  const parsed = createAnswerSchema.safeParse(created.output)
   if (!parsed.success) {
+    const unread = parsed.error.issues.map(
+      (issue) => `"${issue.path.join('.')}"`
+    )
     return printFailure(io, printer, {
       error: localFailure(
-        "The API answer does not match create_import's output schema."
+        `vitamine cannot read ${unread.join(' and ')} in the API answer, so it did not send the file.`,
+        CHECK_ADDRESS_AND_VERSION
       )
     })
   }
-  let view = parsed.data.import
-  if (!IMPORT_ID_PATTERN.test(view.id)) {
+  const { id, receivedAt } = parsed.data.import
+  if (!IMPORT_ID_PATTERN.test(id)) {
     return printFailure(io, printer, {
       error: internalError(
         'The API answered with an import id of the wrong form, so vitamine does not send the file.',
@@ -674,7 +707,8 @@ async function importFile(
       )
     })
   }
-  const uploaded = view.receivedAt === null
+  const uploaded = receivedAt === null
+  let answer: ImportAnswer = parsed.data
   if (uploaded) {
     if (!READ_SITES.includes(input.site)) {
       return printFailure(io, printer, {
@@ -686,13 +720,19 @@ async function importFile(
         }
       })
     }
-    const sent = await upload(io, call, view.id, file.bytes)
+    const sent = await upload(io, call, id, file.bytes)
     if (!sent.ok) return printFailure(io, printer, sent.failure)
-    view = sent.import
+    answer = sent.answer
   }
+  const known = uploadImportOutputSchema.safeParse(answer)
+  if (!known.success) {
+    printUnknownForm(printer, { ...answer, uploaded, leftOut: file.leftOut })
+    return 0
+  }
+  const { formatVersion, import: view } = known.data
   if (format === OUTPUT_FORMAT.json) {
     printer.out(
-      `${jsonLine({ formatVersion: parsed.data.formatVersion, uploaded, leftOut: file.leftOut, import: view })}\n`
+      `${jsonLine({ formatVersion, uploaded, leftOut: file.leftOut, import: answer.import })}\n`
     )
   } else {
     printer.out(`${summaryLines(view, uploaded).join('\n')}\n`)

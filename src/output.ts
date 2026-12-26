@@ -145,6 +145,9 @@ export function renderTable(
     .join('')
 }
 
+const UNKNOWN_FORM =
+  'This version of vitamine does not know the form of this answer: a field is missing or has changed. vitamine printed the whole answer as JSON. If VITAMINE_API_URL is set, check it. To update vitamine: npm install -g @vitaminepoker/cli'
+
 export type Printer = {
   format: OutputFormat
   out: (text: string) => void
@@ -161,4 +164,13 @@ export function createPrinter(
     out: (text) => io.stdout.write(withoutKey(text, key)),
     err: (text) => io.stderr.write(withoutKeyShapes(text, key))
   }
+}
+
+export function printUnknownForm(printer: Printer, answer: unknown) {
+  const json =
+    printer.format === OUTPUT_FORMAT.json
+      ? jsonLine(answer)
+      : indentedJson(answer)
+  printer.out(`${withoutKeyShapes(json, undefined)}\n`)
+  printer.err(`${UNKNOWN_FORM}\n`)
 }

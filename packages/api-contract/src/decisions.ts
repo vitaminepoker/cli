@@ -26,6 +26,7 @@ import {
   SHOWN_COVERAGE,
   SHOWN_NOT_GRADED_REASON,
   SHOWN_SIZE_MATCH,
+  SINGLE_LOSSES_AND_SUMS,
   SIZE_MATCH_TEXTS,
   SOLVED_ACTIONS_AT_THIS_STACK,
   SOLVED_POT,
@@ -135,7 +136,7 @@ export const analyzeDecisionsInputSchema = z.strictObject({
     .meta({
       title: 'Order by',
       description:
-        'Without it: lossBb100LowJoint, or decisions with other_players. lossBb100LowJoint, lossBb100, lossPctPotPerDecision and decisions put the largest first; qValue puts the smallest first. actionGap puts first the group with an action farthest from the solver: the largest distance from 0 to the joint interval of a gap. A group without the number goes last. Ties go by the group key.'
+        'Without it: lossBb100LowJoint, or decisions with other_players. lossBb100LowJoint, lossBb100, lossPctPotPerDecision and decisions put the largest first, qValue the smallest. actionGap puts first the group with an action farthest from the solver: the largest distance from 0 to the joint interval of a gap. A group without the number goes last. Ties go by the group key; in lossBb100LowJoint first by the larger lossAboveSolvedPlayBb100 (lossBb100 where null).'
     }),
   compareDateFrom: dateSchema.optional().meta({
     title: 'Compare from date',
@@ -188,8 +189,7 @@ const nullableNumber = (title: string, description?: string) =>
     .nullable()
     .meta(description === undefined ? { title } : { title, description })
 
-const LOSS_AT_THIS_STACK =
-  "Every graded decision of the group counts, at any distance from its solved spot; byInputs.otherInputs holds the part of the decisions that differ from their solved spot. Each decision's loss is the loss list_decisions shows: where the decision's actions are marked, it leaves out every solved action the hand's own stack cannot make at its solved size, unless it is the action the player took; where solvedActionsAtThisStack is not_judged, every action is compared."
+const LOSS_AT_THIS_STACK = `Every graded decision of the group counts, at any distance from its solved spot; byInputs.otherInputs holds the part of the decisions that differ from their solved spot. After the flop each decision's loss is the loss list_decisions shows; before the flop it is the whole loss, with the solution's own loss not taken off. Where the decision's actions are marked, it leaves out every solved action the hand's own stack cannot make at its solved size, unless it is the action the player took; where solvedActionsAtThisStack is not_judged, every action is compared. ${SINGLE_LOSSES_AND_SUMS}`
 
 const lossBb100Schema = estimateSchema
   .extend({
@@ -205,8 +205,14 @@ const lossBb100Schema = estimateSchema
 
 const solvedPlayLossBb100 = nullableNumber(
   "The solution's own play, loss in bb per 100 hands",
-  "What the solution's own play of the same hands gives up at the graded decisions before the flop, counted as lossBb100 is. Each such decision adds, over its solved actions, the frequency of the action times its gap to the best action. A player who takes each action as often as the solution does reads this much in lossBb100. Decisions after the flop add nothing to it: their reference is the precision. Null without a graded decision before the flop, and null where a filter or the groups go by the player's own action (playerSizeBucket): the solution's play covers every action, and such a part holds only some."
+  "What the solution's own play of the same hands gives up at the graded decisions before the flop, counted as lossBb100 is. Each such decision adds, over its solved actions, the frequency of the action times its gap to the best action, and nothing where the solution never arrives with the player's hand class. A player who takes each action as often as the solution does reads this much in lossBb100. Decisions after the flop add nothing to it: their reference is the precision. Null without a graded decision before the flop, and null where a filter or the groups go by the player's own action (playerSizeBucket): the solution's play covers every action, and such a part holds only some."
 )
+
+const lossAboveSolvedPlayBb100 = estimateSchema.nullable().meta({
+  title: "Loss above the solution's own play, in bb per 100 hands",
+  description:
+    "Before the flop: what the player loses above the solution's own play of the same hands, in bb per 100 hands: lossBb100 minus solvedPlayLossBb100, with its own interval over the player's hands. It is the first number of a habit before the flop, and in a group lossBb100.lowJoint is its joint low end. It is below 0 where the player's decisions are charged less than the solution's own play of the same hands would be. In a group that also holds decisions after the flop, their whole loss is inside it. Null where solvedPlayLossBb100 is null: without a graded decision before the flop, where lossBb100 is the number, and in a group or under a filter by playerSizeBucket. With playerSizeBucket in groupBy only, the total keeps it."
+})
 
 const sizePartSchema = z.object({
   graded: count.meta({ title: 'Graded decisions' }),
@@ -248,6 +254,7 @@ export const groupStatsSchema = z.object({
   hands: count.meta({ title: 'Hands' }),
   graded: count.meta({ title: 'Graded decisions' }),
   gradedHands: count.meta({ title: 'Graded hands' }),
+  lossAboveSolvedPlayBb100,
   lossBb100: lossBb100Schema,
   solvedPlayLossBb100,
   lossPctPotPerDecision: estimateSchema.meta({
@@ -258,7 +265,7 @@ export const groupStatsSchema = z.object({
     .object({
       lossPctPotPerDecision: nullableNumber(
         "The player's other decisions, loss in % of the pot per decision",
-        "The loss per decision, in % of the pot, of the player's graded decisions of the period (of the sample, with sample explore or confirm) outside this group, on the streets where the group has graded decisions: each street's mean loss, weighted by the group's own graded decisions on that street. The q-value compares the group's loss per decision with it. Before the flop both sides count each loss minus what the solution's own play gives up at that decision (solvedPlayLossBb100), so the number there can be below 0. It does not compare there with the group's own lossPctPotPerDecision, which keeps the whole loss: read lossBb100 against solvedPlayLossBb100, and the q-value. Null when qStatus is not returned."
+        "The loss per decision, in % of the pot, of the player's graded decisions of the period (of the sample, with sample explore or confirm) outside this group, on the streets where the group has graded decisions: each street's mean loss, weighted by the group's own graded decisions on that street. The q-value compares the group's loss per decision with it. Before the flop both sides count each loss minus what the solution's own play gives up at that decision (solvedPlayLossBb100), so the number there can be below 0. It does not compare there with the group's own lossPctPotPerDecision, which keeps the whole loss: read lossAboveSolvedPlayBb100 and the q-value. Null when qStatus is not returned."
       ),
       decisions: count.nullable().meta({
         title: 'Other decisions',
@@ -409,6 +416,7 @@ const totalSchema = z
         'How many of the decisions counted in decisions are graded: the only ones that lossBb100 and lossPctPotPerDecision count. The decisions before the flop count too where they are graded.'
     }),
     gradedHands: count.meta({ title: 'Graded hands' }),
+    lossAboveSolvedPlayBb100,
     lossBb100: estimateSchema,
     solvedPlayLossBb100,
     lossPctPotPerDecision: estimateSchema
@@ -582,7 +590,7 @@ const listedDecisionSchema = z.object({
   ),
   precisionPctPot: nullableNumber(
     'Precision in % of the pot',
-    `${PRECISION_TEXTS.meaning(SOLVED_POT)} ${PRECISION_TEXTS.nullRule} Null before the flop. ${PRECISION_TEXTS.river} There it is in % of the hand's own pot at the decision, and a loss reads against the larger of two actions' value precisions, the chosen action's and the best action's, which get_hand shows.`
+    `${PRECISION_TEXTS.meaning(SOLVED_POT)} get_hand shows the actions with their gaps and value precisions. ${PRECISION_TEXTS.nullRule} Null before the flop. ${PRECISION_TEXTS.river} There it is in % of the hand's own pot at the decision, and a loss reads against the larger of two actions' value precisions, the chosen action's and the best action's, which get_hand shows.`
   ),
   sizeMatch: openValue(
     'Size match',

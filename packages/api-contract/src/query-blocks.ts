@@ -51,8 +51,10 @@ export const SHOWN_NOT_GRADED_REASON = [
   'grade_pending'
 ] as const
 
-export const NOT_GRADED_REASON_TEXT =
-  "multiway: three or more players see the flop. spot_not_covered: no answer is available for this spot; a decision before the flop of an uploaded hand that shows it is not graded, and no loss counts it. hand_not_in_range: the solved range does not hold the player's cards. line_outside_tree: an earlier action of the hand left the tree, such as a limp before the flop, or the hand goes on where the tree ended. action_outside_tree: the solved tree has no such action here. across_all_in: an all-in stands where the tree has a sized bet or raise, or a call that leaves chips, or the other way round. node_not_reached: the solution never arrives here with this hand, or too rarely to give it values; on the flop and the turn coverage is frequency_only, and before the flop and on the river the decision has no numbers. grade_pending: the decision has no grade yet; the analysis of its import brings it, and list_imports shows whether that analysis is under way (processing) or stopped (failed). "
+export const RIVER_REASON_TEXT =
+  'On the river the decision has no numbers when the solution never or almost never arrives there at all, for example after a bet that it never makes, or gives the hand no value there. When the player made a bet, a raise or a first check there, and the solution never or almost never arrives at the play after that action, or after the one with the highest value, coverage is frequency_only, or not_graded with no numbers where the solution never brings this hand to the decision. A call, a fold and a check that ends the hand keep a loss against the best action that has a value, and show none where no other action has one.'
+
+export const NOT_GRADED_REASON_TEXT = `multiway: three or more players see the flop. spot_not_covered: no answer is available for this spot; a decision before the flop of an uploaded hand that shows it is not graded, and no loss counts it. hand_not_in_range: the solved range does not hold the player's cards. line_outside_tree: an earlier action of the hand left the tree, such as a limp before the flop, or the hand goes on where the tree ended, such as before the flop after two calls of an all-in, where the tree lets no fourth player in. action_outside_tree: the solved tree has no such action here. across_all_in: an all-in stands where the tree has a sized bet or raise, or a call that leaves chips, or the other way round. node_not_reached: the solution never arrives here with this hand, or too rarely to give it values; on the flop and the turn coverage is frequency_only, and before the flop the decision has no numbers. ${RIVER_REASON_TEXT} grade_pending: the decision has no grade yet; the analysis of its import brings it, and list_imports shows whether that analysis is under way (processing) or stopped (failed). `
 
 export function notGradedReasonSchema(title: string, what: string) {
   return openValue(
@@ -419,9 +421,15 @@ const RIVER_PRECISION_BODY =
 const VALUE_PRECISION_BODY =
   "it is the larger of two figures of what best play after the action could still gain against the solution: this hand's own, and an upper limit on the average over both players at the decision that follows the action. For an action that ends the hand, it is the precision of this decision: a figure of the whole decision, not a figure for this hand. It is not a limit on the distance of the value from its true value: largestPossibleLossPctPot is."
 
+export const POSTFLOP_VALUE_PRECISION_TEXT = (pot: string) =>
+  `On the flop and the turn: what the hand's best play after this action could still gain against the solution's own later play of the hand, in % of ${pot}. 0 for a fold. Rounded up at 3 decimals.`
+
+export const POSTFLOP_VALUE_PRECISION_READING =
+  "It only raises the action's value. Read a gap between two actions against the decision's precision and the larger of their two figures. The decision's precision is an average over every hand; this figure is the hand's own, for one action. A loss has the chosen action's figure taken off already, and what is left still reads against the decision's precision."
+
 export const PRECISION_TEXTS = {
   meaning: (pot: string) =>
-    `The precision of the decision, in % of ${pot}: an average of what best play could still gain against the solution. It is this decision's own average. Where the whole solved game's percentage is larger, or where few hands reach this decision, it is the game's percentage instead. The game's percentage is in % of the pot at the start of the flop. Read against this field's pot, in chips it is never below the game's average. It is an average, not a figure for one hand: on the flop and the turn, read a loss or a gap against it.`,
+    `The precision of the decision, in % of ${pot}: an average of what best play could still gain against the solution. It is this decision's own average. Where the whole solved game's percentage is larger, or where few hands reach this decision, it is the game's percentage instead. The game's percentage is in % of the pot at the start of the flop. Read against this field's pot, in chips it is never below the game's average. It is an average, not a figure for one hand: on the flop and the turn, read a loss or a gap against it, and a gap also against the larger of the two actions' value precisions.`,
   rounded: 'Rounded up at 3 decimals.',
   nullRule:
     "Null when the hand's effective stack, a raise before the flop, or its smaller stack or pot at the start of the flop is not exactly the solved spot's, even where a distance shows 0 after its rounding: the figure is the solved spot's, and none exists for this hand's game. A bet or a raise read at another solved size keeps the figure. Null never means 0; largestPossibleLossPctPot still holds.",
@@ -457,13 +465,37 @@ export const SIZE_MATCH_TEXTS = {
   nearest: NEAREST_SIZE_TEXT
 } as const
 
+export const PREFLOP_LOSS_ABOVE =
+  "Before the flop a decision's loss counts only what is above the loss of the solution's own play of the hand there: the gap of the action taken, minus the sum over the solved actions of frequency times gap, with each frequency before its rounding, never below 0. Where the gap of the recommended play, or of its second, is larger than that sum, it is taken off in its place: neither has a loss."
+
+export const PREFLOP_LOSS_OF_ZERO =
+  'A loss of 0 there says neither that the action has the highest value, which its gap to the best action says, nor that it is the recommended play: an action worth more than that play has no loss either.'
+
+export const SINGLE_LOSSES_AND_SUMS =
+  "Single losses before the flop do not add up to a group's loss in analyze_decisions: a group counts each whole loss and shows the solution's own loss beside it, and a single decision takes that loss off first, or the gap of a recommended play where that is larger. Because a single loss never goes below 0, such losses do not add up to lossAboveSolvedPlayBb100 either."
+
+export const PREFLOP_LOSS_WITHOUT_PLAY =
+  "Where the solution never arrives at a decision before the flop with the player's hand class, the loss is the whole gap of the action taken where that gap, in big blinds, is larger than the typical errors of the two actions taken together (the square root of the sum of their squares), and 0 otherwise, also in a mapped line, where the answer shows no typical error."
+
+export const POSTFLOP_LOSS_TEXT =
+  "On the flop and the turn the loss is the chosen action's gap to the best action less that action's valuePrecision, never below 0: it counts the player's best play after the action, so a later mistake has its loss at its own decision."
+
+export const POSTFLOP_FREQUENCY_NULL =
+  'Null too on the flop and the turn where the solution never or almost never arrives at the decision with this hand; the values, the gaps and the loss stay.'
+
+export const OTHER_SIZE_FREQUENCY_NULL =
+  'A null means that the solution never or almost never arrives at the decision at the other size with this hand; the gaps and the loss stay.'
+
+export const PREFLOP_FREQUENCY_NULL =
+  "Null too before the flop where the solution never arrives at the decision with the player's hand class; the values, the gaps and the loss stay."
+
 export const GRADE_NUMBER_TEXTS = {
   limitNull:
     'Null when coverage is not_graded and, after the flop, when the hand is not one of two players at the flop.',
   limitBbNull: 'Null with largestPossibleLossPctPot.',
   potBb:
     'The chips in the pot before the action, in big blinds, with every blind, straddle, ante and dead blind. It counts the whole of a bet larger than the chips the player has left. After the flop, each loss, gap and precision in big blinds is converted with the real pot. On the river, the numbers in % of the pot are over it too. The real pot counts only the part of such a bet that the player can match, so it can be below potBb.',
-  loss: "The best action's value minus the value of the action the player took, in % of the solved pot at the decision (on the river, of the hand's own pot at the decision), rounded toward 0 at 3 decimals. Before the flop: the same difference in the solved game, in % of its pot after a call at the decision; the solution's own play reads a loss there too. After the flop the best action leaves out every solved action the hand's own stack cannot make at its solved size (atThisStack not_possible in get_hand), unless it is the action the player took. On the river a loss reads against the larger of two actions' valuePrecisionPctPot in get_hand: the best action's and the player's. The hand's own pot at a river decision is the pot of its river game: after a bet that the other player's stack cannot match in full, the part both players can still win, which can be below potBb.",
+  loss: `The best action's value minus the value of the action the player took, in % of the solved pot at the decision (on the river, of the hand's own pot at the decision), rounded toward 0 at 3 decimals. ${PREFLOP_LOSS_ABOVE} It is in % of the solved game's pot after a call at the decision, rounded toward 0 at 3 decimals, and 0 where lossBb is 0. ${PREFLOP_LOSS_OF_ZERO} ${PREFLOP_LOSS_WITHOUT_PLAY} After the flop the best action leaves out every solved action the hand's own stack cannot make at its solved size (atThisStack not_possible in get_hand), unless it is the action the player took. ${POSTFLOP_LOSS_TEXT} On the river a loss reads against the larger of two actions' valuePrecisionPctPot in get_hand: the best action's and the player's. The hand's own pot at a river decision is the pot of its river game: after a bet that the other player's stack cannot match in full, the part both players can still win, which can be below potBb.`,
   lossBb:
     'The same loss as lossPctPot, in big blinds: converted with the real pot before either is rounded, then rounded toward 0 at 4 decimals. Before the flop: in big blinds of the solved game, not converted with the pot of the hand.',
   closeCallGap:

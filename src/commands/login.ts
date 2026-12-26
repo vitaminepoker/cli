@@ -10,7 +10,7 @@ import {
   listTools
 } from '@repo/api-contract/client'
 
-import { callTool } from '../api-client.ts'
+import { callTool, CHECK_ADDRESS_AND_VERSION } from '../api-client.ts'
 import { apiUrl, nameOtherAddress } from '../api-url.ts'
 import {
   invalidUsage,
@@ -44,6 +44,7 @@ const MAX_KEY_INPUT_BYTES = 1024
 const ACCOUNT_TOOL_NAME = 'get_account'
 const CANCELLED_CODE = 'cancelled'
 const WINDOWS = 'win32'
+const accountEmailSchema = accountSchema.pick({ email: true })
 
 const LOGIN_HELP = [
   '',
@@ -200,7 +201,16 @@ async function login(io: Io, options: LoginOptions): Promise<number> {
     key
   })
   if (!result.ok) return printFailure(io, printer, result.failure)
-  const account = accountSchema.parse(result.output)
+  const account = accountEmailSchema.safeParse(result.output)
+  if (!account.success) {
+    return printFailure(io, printer, {
+      error: localFailure(
+        'vitamine cannot read "email" in the API answer, so it did not store the key.',
+        CHECK_ADDRESS_AND_VERSION
+      )
+    })
+  }
+  const { email } = account.data
   try {
     await writeCredentials(
       file,
@@ -222,15 +232,13 @@ async function login(io: Io, options: LoginOptions): Promise<number> {
     )
   }
   if (format === OUTPUT_FORMAT.json) {
-    printer.out(
-      `${jsonLine({ email: account.email, credentialsFile: file })}\n`
-    )
+    printer.out(`${jsonLine({ email, credentialsFile: file })}\n`)
     return 0
   }
   const shown = displayPath(file, io.homeDir)
   printer.out(
     [
-      `Logged in as ${plainText(account.email)}.`,
+      `Logged in as ${plainText(email)}.`,
       `The key is stored in ${plainText(shown)}, for ${plainText(address.address)}.`,
       ''
     ].join('\n')

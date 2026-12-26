@@ -62,24 +62,54 @@ export const rangeShareSidesRowSchema = rangeShareRowSchema.extend({
   })
 })
 
+const RANGE_GROUP_ROW_TEXTS = {
+  frequencies:
+    "The group's frequency of each action, in the order of decision.actions, each hand counted as in rangeShare. It lies between lowestFrequencies and highestFrequencies.",
+  lowestFrequencies:
+    "For each action, the lowest frequency among the group's hands that are at the decision. Two actions may take it from two different hands.",
+  highestFrequencies:
+    "For each action, the highest frequency among the same hands. Where it differs from lowestFrequencies, the group's hands play differently; send them in hands to see how."
+} as const
+
 export const rangeGroupRowSchema = rangeShareRowSchema.extend({
   frequencies: z.array(share).meta({
     title: 'Frequencies',
-    description:
-      "The group's frequency of each action, in the order of decision.actions, each hand counted as in rangeShare. It lies between lowestFrequencies and highestFrequencies."
+    description: RANGE_GROUP_ROW_TEXTS.frequencies
   }),
   lowestFrequencies: z.array(share).meta({
     title: 'Lowest frequencies',
-    description:
-      "For each action, the lowest frequency among the group's hands that are at the decision. Two actions may take it from two different hands."
+    description: RANGE_GROUP_ROW_TEXTS.lowestFrequencies
   }),
   highestFrequencies: z.array(share).meta({
     title: 'Highest frequencies',
-    description:
-      "For each action, the highest frequency among the same hands. Where it differs from lowestFrequencies, the group's hands play differently; send them in hands to see how."
+    description: RANGE_GROUP_ROW_TEXTS.highestFrequencies
   }),
   costsIfAlwaysPctPot: costsIfAlwaysPctPotSchema,
   costsIfAlwaysBb: costsIfAlwaysBbSchema
+})
+
+export const strategyRangeGroupRowSchema = rangeGroupRowSchema.extend({
+  frequencies: z
+    .array(share)
+    .nullable()
+    .meta({
+      title: 'Frequencies',
+      description: `${RANGE_GROUP_ROW_TEXTS.frequencies} A null means that the solution never or almost never brings any hand of the group to the decision.`
+    }),
+  lowestFrequencies: z
+    .array(share)
+    .nullable()
+    .meta({
+      title: 'Lowest frequencies',
+      description: `${RANGE_GROUP_ROW_TEXTS.lowestFrequencies} Null with frequencies.`
+    }),
+  highestFrequencies: z
+    .array(share)
+    .nullable()
+    .meta({
+      title: 'Highest frequencies',
+      description: `${RANGE_GROUP_ROW_TEXTS.highestFrequencies} Null with frequencies.`
+    })
 })
 
 export const rangeValueAtFlopSchema = z.object({
